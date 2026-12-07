@@ -70,7 +70,7 @@ def create_app(model=None) -> Flask:
         extra = sorted(set(payload) - set(FEATURES))
         if missing or extra:
             return jsonify({
-                "error": "Input must contain exactly the 13 SGEMM feature fields.",
+                "error": "Input must contain exactly the 14 SGEMM feature fields.",
                 "missing_fields": missing,
                 "unexpected_fields": extra,
             }), 400

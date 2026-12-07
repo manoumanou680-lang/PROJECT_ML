@@ -16,8 +16,12 @@ def example_frame():
 
 def test_prepare_data_averages_four_runs_and_excludes_run_columns():
     X, y, summary = prepare_data(example_frame())
+    assert FEATURES == [
+        "MWG", "NWG", "KWG", "MDIMC", "NDIMC", "MDIMA", "NDIMB",
+        "KWI", "VWM", "VWN", "STRM", "STRN", "SA", "SB",
+    ]
     assert X.columns.tolist() == FEATURES
-    assert len(X.columns) == 13
+    assert len(X.columns) == 14
     assert y.iloc[0] == 2.5
     assert summary.loc[0, "valid_rows"] == 1
 
