@@ -1,0 +1,15 @@
+services:
+  - type: web
+    name: sgemm-knn-api
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt && python train.py
+    startCommand: gunicorn --bind 0.0.0.0:$PORT --workers 1 --threads 4 --timeout 120 app:app
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.11
+      - key: MODEL_PATH
+        value: artifacts/knn_pipeline.joblib
+      - key: ALLOWED_ORIGINS
+        value: https://gallery3688.wordpress.com
