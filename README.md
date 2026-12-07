@@ -6,6 +6,8 @@ The course project covers data description/EDA, model construction and evaluatio
 
 **Authors:** Dhia Eddin Mouelhi and Youssef Karoud
 
+**Project site:** [SGEMM KNN Project](https://gallery3688.wordpress.com/sgemm-knn-project/)
+
 ## Project structure
 
 ```text
