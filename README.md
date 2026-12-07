@@ -8,6 +8,8 @@ The course project covers data description/EDA, model construction and evaluatio
 
 **Project site:** [SGEMM KNN Project](https://gallery3688.wordpress.com/sgemm-knn-project/)
 
+**Live estimator:** [Open the SGEMM runtime form](https://sgemm-knn-api.onrender.com/)
+
 ## Project structure
 
 ```text
