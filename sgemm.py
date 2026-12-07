@@ -11,8 +11,8 @@ import numpy as np
 import pandas as pd
 
 FEATURES = [
-    "MWG", "NWG", "KWG", "MDIMC", "NDIMC", "MDM", "NDM",
-    "KWI", "VWM", "VWN", "STRM", "SA", "SB",
+    "MWG", "NWG", "KWG", "MDIMC", "NDIMC", "MDIMA", "NDIMB",
+    "KWI", "VWM", "VWN", "STRM", "STRN", "SA", "SB",
 ]
 RUN_COLUMNS = ["Run1 (ms)", "Run2 (ms)", "Run3 (ms)", "Run4 (ms)"]
 TARGET = "runtime_ms"

@@ -12,14 +12,14 @@ The repository already contains a Flask API: `GET /api/health` and `POST /api/pr
 
 ## Prediction request
 
-`POST /api/predict` expects exactly the 13 numeric feature keys. Example:
+`POST /api/predict` expects exactly the 14 numeric feature keys. Example:
 
 ```json
 {
   "MWG": 64, "NWG": 64, "KWG": 16,
-  "MDIMC": 8, "NDIMC": 8, "MDM": 32, "NDM": 32,
+  "MDIMC": 8, "NDIMC": 8, "MDIMA": 8, "NDIMB": 8,
   "KWI": 2, "VWM": 1, "VWN": 1,
-  "STRM": 0, "SA": 1, "SB": 1
+  "STRM": 0, "STRN": 0, "SA": 1, "SB": 1
 }
 ```
 
