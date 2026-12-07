@@ -46,19 +46,19 @@ The scripts honor `SGEMM_DATA_PATH` if you want to point to an already downloade
 
 ## Dataset and target
 
-The source table contains 13 kernel-configuration inputs and four repeated runtime measurements (`Run1`–`Run4`). The project target is the arithmetic mean of those four measurements, in milliseconds. The four run columns are excluded from the feature matrix to prevent target leakage. Rows with missing/non-numeric values, non-finite values, or non-positive runtime are rejected.
+The source table contains 14 kernel-configuration inputs and four repeated runtime measurements (`Run1`–`Run4`). The project target is the arithmetic mean of those four measurements, in milliseconds. The four run columns are excluded from the feature matrix to prevent target leakage. Rows with missing/non-numeric values, non-finite values, or non-positive runtime are rejected.
 
 Inputs, in API order:
 
 | Input | Description |
 |---|---|
 | `MWG`, `NWG`, `KWG` | Tiling parameters for the M, N and K dimensions |
-| `MDIMC`, `NDIMC` | Work-item organization parameters |
-| `MDM`, `NDM` | Work-per-thread parameters |
-| `KWI` | Kernel scheduling/unrolling configuration parameter |
+| `MDIMC`, `NDIMC` | Local workgroup dimensions |
+| `MDIMA`, `NDIMB` | Local-memory shape parameters |
+| `KWI` | Kernel loop-unrolling factor |
 | `VWM`, `VWN` | Vector-width parameters |
-| `STRM` | Stride-related configuration parameter |
-| `SA`, `SB` | Local-memory configuration flags for matrices A and B |
+| `STRM`, `STRN` | Stride flags for off-chip memory access |
+| `SA`, `SB` | Local-memory caching flags for matrices A and B |
 
 The exact feature names and order are defined once in `sgemm.py` and used by training, validation, and the API. The code preserves the UCI table's names and values.
 
@@ -78,14 +78,14 @@ Returns service/model status.
 
 ### `POST /api/predict`
 
-Send JSON with all 13 numeric fields. Example:
+Send JSON with all 14 numeric fields. Example:
 
 ```json
 {
   "MWG": 64, "NWG": 64, "KWG": 16,
-  "MDIMC": 8, "NDIMC": 8, "MDM": 32, "NDM": 32,
+  "MDIMC": 8, "NDIMC": 8, "MDIMA": 8, "NDIMB": 8,
   "KWI": 2, "VWM": 1, "VWN": 1,
-  "STRM": 0, "SA": 1, "SB": 1
+  "STRM": 0, "STRN": 0, "SA": 1, "SB": 1
 }
 ```
 

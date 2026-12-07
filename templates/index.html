@@ -22,7 +22,7 @@
         <div class="hero-copy">
           <p class="eyebrow">GPU KERNEL PERFORMANCE</p>
           <h1>Estimate your<br><span>kernel runtime.</span></h1>
-          <p class="hero-text">Explore how an SGEMM configuration may perform. Set the 13 kernel parameters and get an estimated execution time from a K-Nearest Neighbors regression model.</p>
+          <p class="hero-text">Explore how an SGEMM configuration may perform. Set the 14 kernel parameters and get an estimated execution time from a K-Nearest Neighbors regression model.</p>
           <div class="model-status" id="model-status" role="status">
             <span class="status-pulse"></span><span id="status-copy">Checking model status…</span>
           </div>
@@ -42,7 +42,7 @@
               <p class="eyebrow">CONFIGURATION</p>
               <h2>Kernel parameters</h2>
             </div>
-            <span class="field-count">13 INPUTS</span>
+            <span class="field-count">14 INPUTS</span>
           </div>
           <form id="prediction-form" autocomplete="off">
             <div class="fields-grid">
@@ -50,7 +50,7 @@
               <label class="field" for="{{ feature }}">
                 <span class="field-label">{{ feature }}</span>
                 <input id="{{ feature }}" name="{{ feature }}" type="number" min="0" step="any" required inputmode="decimal" aria-describedby="hint-{{ feature }}"
-                  value="{% if feature in ['MWG', 'NWG'] %}64{% elif feature == 'KWG' %}16{% elif feature in ['MDIMC', 'NDIMC'] %}8{% elif feature in ['MDM', 'NDM'] %}32{% elif feature in ['KWI', 'SA', 'SB'] %}1{% else %}1{% endif %}">
+                  value="{% if feature in ['MWG', 'NWG'] %}64{% elif feature == 'KWG' %}16{% elif feature in ['MDIMC', 'NDIMC', 'MDIMA', 'NDIMB'] %}8{% elif feature == 'KWI' %}2{% elif feature in ['STRM', 'STRN', 'SA', 'SB'] %}1{% else %}1{% endif %}">
                 <span class="field-hint" id="hint-{{ feature }}">UCI feature value</span>
               </label>
               {% endfor %}
@@ -88,7 +88,7 @@
       </div>
 
       <section class="method-strip">
-        <div><span class="method-number">01</span><span><strong>13 inputs</strong><small>Kernel configuration</small></span></div>
+        <div><span class="method-number">01</span><span><strong>14 inputs</strong><small>Kernel configuration</small></span></div>
         <span class="method-divider"></span>
         <div><span class="method-number">02</span><span><strong>Scale</strong><small>Standardized features</small></span></div>
         <span class="method-divider"></span>
