@@ -128,6 +128,10 @@ Tests cover schema/target preparation, API input validation, and model-serving b
 - Dhia Eddin Mouelhi
 - Youssef Karoud
 
+## Presentation
+
+The project overview is available as a [PowerPoint presentation](SGEMM_KNN_Presentation.pptx).
+
 ## License
 
 This project is licensed under the **GNU General Public License v3.0 (GPL-3.0)**. See [`LICENSE`](LICENSE) for the full license text.
