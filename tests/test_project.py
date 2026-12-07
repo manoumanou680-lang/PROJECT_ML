@@ -57,3 +57,25 @@ def test_health_reports_untrained_service():
     response = client.get("/api/health")
     assert response.status_code == 503
     assert response.get_json()["model_ready"] is False
+
+
+def test_api_cors_allows_only_configured_origins(monkeypatch):
+    origin = "https://gallery3688.wordpress.com"
+    monkeypatch.setenv("ALLOWED_ORIGINS", origin)
+    client = create_app(model=None).test_client()
+
+    allowed = client.get("/api/health", headers={"Origin": origin})
+    blocked = client.get("/api/health", headers={"Origin": "https://example.com"})
+    preflight = client.options(
+        "/api/predict",
+        headers={
+            "Origin": origin,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type",
+        },
+    )
+
+    assert allowed.headers["Access-Control-Allow-Origin"] == origin
+    assert "Access-Control-Allow-Origin" not in blocked.headers
+    assert preflight.headers["Access-Control-Allow-Methods"] == "GET, POST, OPTIONS"
+    assert preflight.headers["Access-Control-Allow-Headers"] == "Content-Type"
