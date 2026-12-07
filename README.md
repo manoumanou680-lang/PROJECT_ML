@@ -100,6 +100,10 @@ Successful response:
 
 Missing fields, extra fields, non-numeric values, NaN/infinity, or negative values receive HTTP 400 with a readable error. `GET /api/health` reports `model_ready: false` until `python train.py` has generated the model. The UI and JSON endpoint share the same model pipeline.
 
+## Stable API deployment
+
+A Render Blueprint is provided in [`render.yaml`](render.yaml). It trains the model during the build, starts the Flask API with Gunicorn, and allows CORS only from the project WordPress site. Follow [`DEPLOYMENT.md`](DEPLOYMENT.md) to connect the repository and deploy; Render will provide the stable API URL needed to connect the hosted form. The first build requires access to the official UCI dataset archive.
+
 ## Evaluation and report
 
 After running `python analysis.py` and `python train.py`, see:
