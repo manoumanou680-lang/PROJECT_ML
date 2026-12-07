@@ -1,1 +1,122 @@
-# PROJECT_ML
+# SGEMM GPU Kernel Performance — KNN Regression
+
+A complete, reproducible machine-learning mini-project for the UCI **SGEMM GPU kernel performance** dataset. The only predictive model used is **K-Nearest Neighbors regression** (`KNeighborsRegressor`). It predicts kernel execution time (lower is faster) from the kernel configuration.
+
+The attached course brief asks for data description/EDA, model construction and evaluation, an API, a web app, and a final report. This repository contains each part. Source data, trained artifacts, and generated plots are created locally and are intentionally not committed.
+
+## Project structure
+
+```text
+.
+├── app.py                  # Flask UI and JSON API
+├── train.py                # download, prepare, tune, evaluate, persist KNN pipeline
+├── analysis.py             # descriptive statistics and EDA plots
+├── sgemm.py                # dataset schema, download, validation and preparation
+├── templates/index.html    # interactive prediction form
+├── static/app.css
+├── static/app.js
+├── tests/test_project.py
+├── requirements.txt
+└── artifacts/              # created by the scripts (ignored by git)
+```
+
+## Setup and run
+
+Python 3.10 or newer is recommended.
+
+```bash
+python -m venv .venv
+# Linux/macOS
+source .venv/bin/activate
+# Windows PowerShell: .venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+python analysis.py
+python train.py
+python report.py  # generates artifacts/rapport_final.pdf
+python app.py
+```
+
+Open <http://127.0.0.1:5000>. The dataset is downloaded on first use from the official UCI archive and saved under `data/` (also git-ignored). If the environment cannot reach UCI, download the UCI SGEMM GPU kernel performance CSV manually and place it at `data/sgemm_product.csv` before running the scripts.
+
+The scripts honor `SGEMM_DATA_PATH` if you want to point to an already downloaded CSV. The API uses `MODEL_PATH` to locate the serialized pipeline (defaults to `artifacts/knn_pipeline.joblib`).
+
+## Dataset and target
+
+The source table contains 13 kernel-configuration inputs and four repeated runtime measurements (`Run1`–`Run4`). The project target is the arithmetic mean of those four measurements, in milliseconds. The four run columns are excluded from the feature matrix to prevent target leakage. Rows with missing/non-numeric values, non-finite values, or non-positive runtime are rejected.
+
+Inputs, in API order:
+
+| Input | Description |
+|---|---|
+| `MWG`, `NWG`, `KWG` | Tiling parameters for the M, N and K dimensions |
+| `MDIMC`, `NDIMC` | Work-item organization parameters |
+| `MDM`, `NDM` | Work-per-thread parameters |
+| `KWI` | Kernel scheduling/unrolling configuration parameter |
+| `VWM`, `VWN` | Vector-width parameters |
+| `STRM` | Stride-related configuration parameter |
+| `SA`, `SB` | Local-memory configuration flags for matrices A and B |
+
+The exact feature names and order are defined once in `sgemm.py` and used by training, validation, and the API. The code preserves the UCI table's names and values.
+
+## Method
+
+- Deterministic 80/20 train/test split (`random_state=42`). To keep neighbor search and evaluation practical on a laptop, a deterministic sample of at most 50,000 valid rows is used for model development. EDA statistics and plots use all valid rows.
+- Numeric inputs are standardized inside a scikit-learn `Pipeline`, so the scaler is fitted only on training folds.
+- The sole estimator is `KNeighborsRegressor`. `GridSearchCV` selects the neighbor count, distance weighting, and Minkowski distance (`p=1` or `p=2`) using 3-fold cross-validation and negative mean absolute error. Search runs on a training-only subsample; the selected configuration is then fitted to the complete training split.
+- Test metrics: MAE, MSE, RMSE and R². A residual-vs-predicted plot and actual-vs-predicted plot are saved in `artifacts/`.
+- The split, sampling, search candidates, scores, best parameters, data shape, and metrics are recorded in `artifacts/metrics.json`.
+
+## API
+
+### `GET /api/health`
+
+Returns service/model status.
+
+### `POST /api/predict`
+
+Send JSON with all 13 numeric fields. Example:
+
+```json
+{
+  "MWG": 64, "NWG": 64, "KWG": 16,
+  "MDIMC": 8, "NDIMC": 8, "MDM": 32, "NDM": 32,
+  "KWI": 2, "VWM": 1, "VWN": 1,
+  "STRM": 0, "SA": 1, "SB": 1
+}
+```
+
+Successful response:
+
+```json
+{
+  "prediction_ms": 1.234,
+  "interpretation": "Estimated execution time; lower values indicate faster kernel performance."
+}
+```
+
+Missing fields, extra fields, non-numeric values, NaN/infinity, or negative values receive HTTP 400 with a readable error. `GET /api/health` reports `model_ready: false` until `python train.py` has generated the model. The UI and JSON endpoint share the same model pipeline.
+
+## Evaluation and report
+
+After running `python analysis.py` and `python train.py`, see:
+
+- `artifacts/eda_summary.json` — dimensions, missingness, summary statistics, and correlation values.
+- `artifacts/plots/` — target distribution, feature/target correlation heatmap, and selected feature scatter plots.
+- `artifacts/metrics.json` — test results and best KNN parameters.
+- `artifacts/plots/residuals.png` and `artifacts/plots/actual_vs_predicted.png` — regression diagnostics.
+
+Interpretation: lower MAE/RMSE means smaller runtime errors in milliseconds. R² indicates the fraction of test-set runtime variance explained by predictions. Residuals should be centered around zero without a clear pattern; widening spread or systematic curvature indicates error heteroscedasticity or underfit. KNN is a local, instance-based model and does not produce linear coefficients; its learned behavior is represented by the scaled training points, selected neighbor count, distance weighting, and Minkowski metric.
+
+## Tests
+
+```bash
+pytest -q
+```
+
+Tests cover schema/target preparation, API input validation, and model-serving behavior with a small in-memory KNN pipeline. They do not require the UCI download.
+
+## Limitations
+
+- Results are estimates for the benchmark's recorded configurations and runtime conditions; they do not guarantee runtime on another GPU or software stack.
+- KNN is sensitive to feature scaling and can require substantial memory and prediction time as the reference set grows. This project caps model-development data at 50,000 rows and exposes preprocessing as part of the saved pipeline.
+- The API is intended for local academic demonstration. Add authentication, rate limiting, and production server configuration before public deployment.

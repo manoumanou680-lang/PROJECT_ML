@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f7fb">
+  <title>KernelBench — SGEMM runtime estimator</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='app.css') }}">
+</head>
+<body>
+  <div class="page-shell">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="KernelBench home">
+        <span class="brand-mark" aria-hidden="true">K</span>
+        <span>Kernel<span class="brand-light">Bench</span></span>
+      </a>
+      <span class="course-tag"><span class="tag-dot"></span> MACHINE LEARNING · SGEMM</span>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="hero-copy">
+          <p class="eyebrow">GPU KERNEL PERFORMANCE</p>
+          <h1>Estimate your<br><span>kernel runtime.</span></h1>
+          <p class="hero-text">Explore how an SGEMM configuration may perform. Set the 13 kernel parameters and get an estimated execution time from a K-Nearest Neighbors regression model.</p>
+          <div class="model-status" id="model-status" role="status">
+            <span class="status-pulse"></span><span id="status-copy">Checking model status…</span>
+          </div>
+        </div>
+        <aside class="hero-stat">
+          <div class="stat-label">PREDICTION TARGET</div>
+          <div class="stat-value">Runtime <span>ms</span></div>
+          <div class="stat-rule"></div>
+          <p>Four measured runs averaged<br>as one regression target</p>
+        </aside>
+      </section>
+
+      <div class="workspace">
+        <section class="config-card">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">CONFIGURATION</p>
+              <h2>Kernel parameters</h2>
+            </div>
+            <span class="field-count">13 INPUTS</span>
+          </div>
+          <form id="prediction-form" autocomplete="off">
+            <div class="fields-grid">
+              {% for feature in features %}
+              <label class="field" for="{{ feature }}">
+                <span class="field-label">{{ feature }}</span>
+                <input id="{{ feature }}" name="{{ feature }}" type="number" min="0" step="any" required inputmode="decimal" aria-describedby="hint-{{ feature }}"
+                  value="{% if feature in ['MWG', 'NWG'] %}64{% elif feature == 'KWG' %}16{% elif feature in ['MDIMC', 'NDIMC'] %}8{% elif feature in ['MDM', 'NDM'] %}32{% elif feature in ['KWI', 'SA', 'SB'] %}1{% else %}1{% endif %}">
+                <span class="field-hint" id="hint-{{ feature }}">UCI feature value</span>
+              </label>
+              {% endfor %}
+            </div>
+            <div class="form-footer">
+              <p class="form-note"><span class="info-icon">i</span> Use values from the dataset's configuration ranges for the most meaningful estimate.</p>
+              <button type="submit" class="predict-button" id="predict-button">
+                <span>Estimate runtime</span><span class="button-arrow" aria-hidden="true">↗</span>
+              </button>
+            </div>
+          </form>
+        </section>
+
+        <aside class="result-column">
+          <section class="result-card" aria-live="polite">
+            <div class="result-topline"><span class="result-kicker">MODEL OUTPUT</span><span class="result-icon" aria-hidden="true">↘</span></div>
+            <div id="result-placeholder" class="result-placeholder">
+              <span class="placeholder-orb">≈</span>
+              <h2>Your estimate<br>will appear here.</h2>
+              <p>Adjust the parameters, then run a prediction.</p>
+            </div>
+            <div id="result-value" class="result-value hidden">
+              <p>ESTIMATED RUNTIME</p>
+              <div><span id="prediction-number">—</span><span class="result-unit">ms</span></div>
+              <span class="result-caption">Predicted mean execution time</span>
+            </div>
+            <div id="result-error" class="result-error hidden" role="alert"></div>
+            <div class="result-foot"><span class="foot-check">✓</span> KNN regression · scaled features</div>
+          </section>
+          <section class="context-card">
+            <div class="context-heading"><span class="context-icon">↗</span><h3>Reading the result</h3></div>
+            <p>This is an estimate based on nearby configurations in the training data. <strong>Lower runtime means faster performance.</strong> Real results vary with GPU hardware and software.</p>
+          </section>
+        </aside>
+      </div>
+
+      <section class="method-strip">
+        <div><span class="method-number">01</span><span><strong>13 inputs</strong><small>Kernel configuration</small></span></div>
+        <span class="method-divider"></span>
+        <div><span class="method-number">02</span><span><strong>Scale</strong><small>Standardized features</small></span></div>
+        <span class="method-divider"></span>
+        <div><span class="method-number">03</span><span><strong>KNN</strong><small>Regression model only</small></span></div>
+        <span class="method-divider"></span>
+        <div><span class="method-number">04</span><span><strong>Mean runtime</strong><small>Four recorded runs</small></span></div>
+      </section>
+    </main>
+
+    <footer><span>KernelBench <span class="footer-dot">·</span> UCI SGEMM GPU kernel performance</span><span>Academic ML project</span></footer>
+  </div>
+  <script src="{{ url_for('static', filename='app.js') }}" defer></script>
+</body>
+</html>
