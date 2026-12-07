@@ -2,7 +2,9 @@
 
 A complete, reproducible machine-learning mini-project for the UCI **SGEMM GPU kernel performance** dataset. The only predictive model used is **K-Nearest Neighbors regression** (`KNeighborsRegressor`). It predicts kernel execution time (lower is faster) from the kernel configuration.
 
-The attached course brief asks for data description/EDA, model construction and evaluation, an API, a web app, and a final report. This repository contains each part. Source data, trained artifacts, and generated plots are created locally and are intentionally not committed.
+The course project covers data description/EDA, model construction and evaluation, an API, a web app, and a final report. Source data, trained artifacts, and generated plots are created locally and are intentionally not committed.
+
+**Authors:** Dhia Eddin Mouelhi and Youssef Karoud
 
 ## Project structure
 
@@ -120,3 +122,12 @@ Tests cover schema/target preparation, API input validation, and model-serving b
 - Results are estimates for the benchmark's recorded configurations and runtime conditions; they do not guarantee runtime on another GPU or software stack.
 - KNN is sensitive to feature scaling and can require substantial memory and prediction time as the reference set grows. This project caps model-development data at 50,000 rows and exposes preprocessing as part of the saved pipeline.
 - The API is intended for local academic demonstration. Add authentication, rate limiting, and production server configuration before public deployment.
+
+## Authors
+
+- Dhia Eddin Mouelhi
+- Youssef Karoud
+
+## License
+
+This project is licensed under the **GNU General Public License v3.0 (GPL-3.0)**. See [`LICENSE`](LICENSE) for the full license text.
