@@ -12,7 +12,7 @@ import numpy as np
 import pandas as pd
 import seaborn as sns
 
-from sgemm import FEATURES, RUN_COLUMNS, TARGET, prepare_data, read_raw_data
+from sgemm import FEATURES, RUN_COLUMNS, TARGET, get_data_path, prepare_data, read_raw_data, sha256_file
 
 ROOT = Path(__file__).resolve().parent
 ARTIFACTS = Path(os.environ.get("ARTIFACTS_DIR", ROOT / "artifacts")).resolve()
@@ -22,6 +22,7 @@ SEED = 42
 
 def run_analysis() -> dict:
     raw = read_raw_data()
+    source_path = get_data_path()
     X, y, validity = prepare_data(raw)
     frame = X.copy()
     frame[TARGET] = y
@@ -33,6 +34,8 @@ def run_analysis() -> dict:
     correlations = frame.corr(numeric_only=True)[TARGET].sort_values(ascending=False).to_dict()
     summary = {
         "dataset": "UCI SGEMM GPU kernel performance (dataset id 440)",
+        "source_file": source_path.name,
+        "source_sha256": sha256_file(source_path),
         "source_rows": int(len(raw)),
         "valid_rows": int(len(frame)),
         "feature_count": len(FEATURES),

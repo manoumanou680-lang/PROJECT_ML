@@ -16,7 +16,7 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 
-from sgemm import FEATURES, TARGET, prepare_data, read_raw_data
+from sgemm import FEATURES, TARGET, get_data_path, prepare_data, read_raw_data, sha256_file
 
 ROOT = Path(__file__).resolve().parent
 ARTIFACTS = Path(os.environ.get("ARTIFACTS_DIR", ROOT / "artifacts")).resolve()
@@ -40,6 +40,8 @@ def _json_value(value):
 
 def run_training() -> dict:
     raw = read_raw_data()
+    source_path = get_data_path()
+    source_sha256 = sha256_file(source_path)
     X_all, y_all, validity = prepare_data(raw)
 
     # Keep all rows for EDA, but cap training/evaluation workload for an
@@ -109,6 +111,12 @@ def run_training() -> dict:
         "evaluated_test_rows": int(len(X_eval)),
         "valid_dataset_rows": int(len(X_all)),
         "model_development_rows": int(len(X)),
+        "tuning_sample_rows": int(len(X_tune)),
+        "search_candidates": {
+            "n_neighbors": candidate_neighbors,
+            "weights": ["uniform", "distance"],
+            "p": [1, 2],
+        },
         "best_params": {key.replace("knn__", ""): _json_value(value)
                         for key, value in search.best_params_.items()},
         "cv_best_mae_ms": float(-search.best_score_),
@@ -117,6 +125,8 @@ def run_training() -> dict:
         "features": FEATURES,
         "target": TARGET,
         "target_definition": "mean of four measured runtime columns, in milliseconds",
+        "source_file": source_path.name,
+        "source_sha256": source_sha256,
         "model_sample_cap": MAX_MODEL_ROWS,
         "tuning_sample_cap": MAX_TUNING_ROWS,
         "test_evaluation_sample_cap": MAX_TEST_EVAL_ROWS,
