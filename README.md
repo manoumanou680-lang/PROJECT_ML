@@ -18,6 +18,8 @@ The course project covers data description/EDA, model construction and evaluatio
 ├── train.py                # download, prepare, tune, evaluate, persist KNN pipeline
 ├── analysis.py             # descriptive statistics and EDA plots
 ├── sgemm.py                # dataset schema, download, validation and preparation
+├── report.py               # French academic-style PDF report generator
+├── rapport_final.pdf       # measured report snapshot for this run
 ├── templates/index.html    # interactive prediction form
 ├── static/app.css
 ├── static/app.js
@@ -38,7 +40,7 @@ source .venv/bin/activate
 pip install -r requirements.txt
 python analysis.py
 python train.py
-python report.py  # generates artifacts/rapport_final.pdf
+python report.py  # generates rapport_final.pdf at the project root
 python app.py
 ```
 
@@ -108,6 +110,23 @@ A Render Blueprint is provided in [`render.yaml`](render.yaml). It trains the mo
 
 ## Evaluation and report
 
+`python report.py` generates the French academic-style report `rapport_final.pdf` at the project root. When both `artifacts/eda_summary.json` and `artifacts/metrics.json` exist, the report includes the measured statistics, metrics, selected parameters, and plots. If the analysis/training artifacts are absent, it creates a clearly labelled methodology draft and leaves empirical values unreported rather than inventing scores. Use `python report.py --require-results` to require both result files, or `python report.py --output chemin/rapport.pdf` to choose another output path.
+
+### Mesures de l'exemplaire chiffré
+
+Le PDF livré dans cette branche a été produit à partir du CSV `sgemm_product.csv` (SHA-256 `b545b908c203eaa4d0b78c88e3a7196857efc34da3b6da9be774f017f2b5e960`). Le schéma UCI a été validé : 241,600 lignes sources, 241,600 lignes valides, 14 entrées et aucune ligne rejetée. Avec `random_state=42`, le développement utilise 50,000 lignes (40,000 pour l'apprentissage, 10,000 pour le split de test); la recherche à 3 plis utilise 10,000 lignes d'entraînement et l'évaluation finale 5,000 observations.
+
+| Mesure | Résultat |
+|---|---:|
+| Meilleurs paramètres KNN | k = 9, pondération par distance, Manhattan (p = 1) |
+| MAE de validation croisée | 104.374 ms |
+| MAE sur le test évalué | 75.868 ms |
+| MSE sur le test évalué | 24,545.4794 ms² |
+| RMSE sur le test évalué | 156.670 ms |
+| R² sur le test évalué | 0.8112 |
+
+Ces valeurs correspondent à une partition et à un sous-échantillon déterministes; elles ne garantissent pas le runtime sur un autre GPU. Le CSV, le modèle et les JSON intermédiaires restent ignorés par Git. Le rapport conserve le snapshot chiffré; relancer `analysis.py`, `train.py` puis `report.py` le mettra à jour. Le générateur vérifie aussi que les artefacts EDA et d'entraînement portent la même empreinte de source.
+
 After running `python analysis.py` and `python train.py`, see:
 
 - `artifacts/eda_summary.json` — dimensions, missingness, summary statistics, and correlation values.
@@ -123,7 +142,7 @@ Interpretation: lower MAE/RMSE means smaller runtime errors in milliseconds. R²
 pytest -q
 ```
 
-Tests cover schema/target preparation, API input validation, and model-serving behavior with a small in-memory KNN pipeline. They do not require the UCI download.
+Tests cover schema/target preparation, API input validation, model-serving behavior with a small in-memory KNN pipeline, and PDF report generation both with and without experiment artifacts. They do not require the UCI download.
 
 ## Limitations
 

@@ -1,6 +1,7 @@
 """Shared data contract and preparation helpers for the UCI SGEMM dataset."""
 from __future__ import annotations
 
+import hashlib
 import os
 import urllib.request
 import zipfile
@@ -24,6 +25,15 @@ def get_data_path() -> Path:
     """Resolve the optional environment override or the project default."""
     value = os.environ.get("SGEMM_DATA_PATH")
     return Path(value).expanduser().resolve() if value else DEFAULT_DATA_PATH
+
+
+def sha256_file(path: Path) -> str:
+    """Return a streaming SHA-256 digest for a local data file."""
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def download_dataset(destination: Path | None = None) -> Path:
