@@ -10,7 +10,6 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import os
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -35,11 +34,10 @@ from reportlab.platypus import (
     TableStyle,
 )
 
-from sgemm import FEATURES, RUN_COLUMNS, TARGET
+from sgemm import FEATURES, RUN_COLUMNS, TARGET, get_artifacts_dir, sha256_file
 
-ROOT = Path(__file__).resolve().parent
-ARTIFACTS = Path(os.environ.get("ARTIFACTS_DIR", ROOT / "artifacts")).resolve()
-DEFAULT_OUTPUT = ROOT / "rapport_final.pdf"
+ARTIFACTS = get_artifacts_dir()
+DEFAULT_OUTPUT = ARTIFACTS / "rapport_final.pdf"
 REPORT_DATE = "Décembre 2026"
 PAGE_WIDTH, PAGE_HEIGHT = A4
 CONTENT_WIDTH = 174 * mm
@@ -340,6 +338,8 @@ def _source_provenance(summary: dict | None, metrics: dict | None) -> dict | Non
     """Return the recorded source fingerprint, flagging mixed-data artifacts."""
     summary_hash = summary.get("source_sha256") if summary else None
     metrics_hash = metrics.get("source_sha256") if metrics else None
+    if summary is not None and metrics is not None and (not summary_hash or not metrics_hash):
+        raise ValueError("EDA and training artifacts must both contain source_sha256; regenerate both files.")
     if summary_hash and metrics_hash and summary_hash != metrics_hash:
         raise ValueError(
             "EDA and training artifacts were generated from different CSV files "
@@ -352,6 +352,26 @@ def _source_provenance(summary: dict | None, metrics: dict | None) -> dict | Non
         "file": (metrics or {}).get("source_file") or (summary or {}).get("source_file") or "CSV local",
         "sha256": digest,
     }
+
+
+def _verified_plots(summary: dict | None, metrics: dict | None) -> tuple[set[str], list[str]]:
+    """Only use plots matching the digest in their corresponding result file."""
+    verified, rejected = set(), []
+    for data, names in (
+        (summary, ("runtime_distribution.png", "correlation_heatmap.png")),
+        (metrics, ("actual_vs_predicted.png", "residuals.png")),
+    ):
+        manifest = (data or {}).get("plot_sha256", {})
+        if not isinstance(manifest, dict):
+            manifest = {}
+        for name in names:
+            path = ARTIFACTS / "plots" / name
+            if path.is_file():
+                if manifest.get(name) and sha256_file(path) == manifest[name]:
+                    verified.add(name)
+                else:
+                    rejected.append(name)
+    return verified, rejected
 
 
 def _metric_status(metrics: dict | None, summary: dict | None) -> str:
@@ -381,7 +401,7 @@ def _metric_status(metrics: dict | None, summary: dict | None) -> str:
     )
 
 
-def _build_story(metrics: dict | None, summary: dict | None, source_info: dict | None, styles) -> list:
+def _build_story(metrics: dict | None, summary: dict | None, source_info: dict | None, styles, verified_plots: set[str], rejected_plots: list[str]) -> list:
     story = []
     all_results_ready = metrics is not None and summary is not None
     body = styles["Body"]
@@ -411,6 +431,12 @@ def _build_story(metrics: dict | None, summary: dict | None, source_info: dict |
         ),
         Spacer(1, 4 * mm),
     ])
+
+    if rejected_plots:
+        story.append(_paragraph(
+            "Figures exclues : empreinte absente ou incorrecte pour " + escape(", ".join(rejected_plots))
+            + ". Régénérer les résultats et figures ensemble.", styles["Callout"],
+        ))
 
     abstract = (
         "<b>Résumé.</b> Ce travail étudie la prédiction du temps d'exécution moyen d'une configuration "
@@ -528,7 +554,8 @@ def _build_story(metrics: dict | None, summary: dict | None, source_info: dict |
         _paragraph(
             "La préparation convertit les dix-huit champs attendus en valeurs numériques. Toute ligne "
             "contenant une valeur non numérique, manquante après conversion ou non finie est rejetée; "
-            "les quatre mesures de runtime doivent en outre être strictement positives. Le code ne "
+            "les quatre mesures de runtime doivent en outre être strictement positives, les dimensions "
+            "positives et entières, et les indicateurs égaux à 0 ou 1. Le code ne "
             "remplace pas les valeurs manquantes, ne supprime pas les doublons et ne winsorise pas les "
             "valeurs extrêmes. Ces opérations ne sont donc pas revendiquées comme ayant été réalisées.", body,
         ),
@@ -692,11 +719,11 @@ def _build_story(metrics: dict | None, summary: dict | None, source_info: dict |
          142 * mm, 94 * mm),
     ]:
         image_path = ARTIFACTS / "plots" / filename
-        if image_path.is_file():
+        if filename in verified_plots:
             image = _image_flowable(image_path, max_width=max_width, max_height=max_height)
             if image is not None:
                 story.extend([image, _paragraph(caption_text, caption)])
-    if not (ARTIFACTS / "plots" / "runtime_distribution.png").is_file():
+    if "runtime_distribution.png" not in verified_plots:
         story.append(_paragraph(
             "Les figures 2 et 3 apparaîtront ici quand analysis.py aura produit les artefacts graphiques. "
             "Le présent exemplaire ne remplace pas des distributions mesurées par une illustration "
@@ -866,7 +893,7 @@ def _build_story(metrics: dict | None, summary: dict | None, source_info: dict |
     ]
     found_plot = False
     for path, caption_text in plot_paths:
-        if path.is_file():
+        if path.name in verified_plots:
             image = _image_flowable(path, max_width=150 * mm, max_height=77 * mm)
             if image is not None:
                 story.extend([image, _paragraph(caption_text, caption)])
@@ -945,7 +972,7 @@ def _build_story(metrics: dict | None, summary: dict | None, source_info: dict |
     story.extend([
         _paragraph(
             "La validation de l'API rejette les champs manquants ou supplémentaires, les booléens, "
-            "les valeurs non convertibles en nombres, les valeurs non finies et les valeurs négatives. "
+            "les valeurs non convertibles en nombres, les valeurs non finies, les dimensions non entières ou non positives et les indicateurs autres que 0 ou 1. "
             "Le schéma ne valide pas une appartenance à une liste fermée de configurations matérielles; "
             "une requête syntaxiquement recevable peut donc rester éloignée du domaine observé.", body,
         ),
@@ -1131,6 +1158,7 @@ def generate_report(output_path: str | Path | None = None, *, require_results: b
     summary = _read_json(summary_path)
     metrics = _read_json(metrics_path)
     source_info = _source_provenance(summary, metrics)
+    verified_plots, rejected_plots = _verified_plots(summary, metrics)
     if require_results and (summary is None or metrics is None):
         missing = [str(path) for path, data in
                    ((summary_path, summary), (metrics_path, metrics)) if data is None]
@@ -1164,7 +1192,7 @@ def generate_report(output_path: str | Path | None = None, *, require_results: b
         author="Dhia Eddin Mouelhi; Youssef Karoud",
         subject="Rapport de projet — régression KNN sur le jeu UCI SGEMM",
     )
-    document.build(_build_story(metrics, summary, source_info, styles), onFirstPage=footer, onLaterPages=footer)
+    document.build(_build_story(metrics, summary, source_info, styles, verified_plots, rejected_plots), onFirstPage=footer, onLaterPages=footer)
     state = "avec les résultats expérimentaux" if summary is not None and metrics is not None else "en version préparatoire"
     print(f"Rapport PDF généré {state} : {output}")
     return output
@@ -1172,7 +1200,7 @@ def generate_report(output_path: str | Path | None = None, *, require_results: b
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Générer le rapport français du projet SGEMM KNN.")
-    parser.add_argument("--output", type=Path, default=None, help="Chemin du PDF à produire (défaut : rapport_final.pdf).")
+    parser.add_argument("--output", type=Path, default=None, help="Chemin du PDF à produire (défaut : artifacts/rapport_final.pdf).")
     parser.add_argument(
         "--require-results", action="store_true",
         help="Refuser la génération si artifacts/eda_summary.json ou artifacts/metrics.json manque.",

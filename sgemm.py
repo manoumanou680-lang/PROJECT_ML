@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import tempfile
 import urllib.request
 import zipfile
 from io import BytesIO
@@ -16,8 +17,10 @@ FEATURES = [
     "KWI", "VWM", "VWN", "STRM", "STRN", "SA", "SB",
 ]
 RUN_COLUMNS = ["Run1 (ms)", "Run2 (ms)", "Run3 (ms)", "Run4 (ms)"]
+FLAGS = {"STRM", "STRN", "SA", "SB"}
 TARGET = "runtime_ms"
 UCI_DATASET_URL = "https://archive.ics.uci.edu/static/public/440/sgemm+gpu+kernel+performance.zip"
+UCI_CSV_SHA256 = "b545b908c203eaa4d0b78c88e3a7196857efc34da3b6da9be774f017f2b5e960"
 DEFAULT_DATA_PATH = Path(__file__).resolve().parent / "data" / "sgemm_product.csv"
 
 
@@ -25,6 +28,14 @@ def get_data_path() -> Path:
     """Resolve the optional environment override or the project default."""
     value = os.environ.get("SGEMM_DATA_PATH")
     return Path(value).expanduser().resolve() if value else DEFAULT_DATA_PATH
+
+
+def get_artifacts_dir() -> Path:
+    return Path(os.environ.get("ARTIFACTS_DIR", Path(__file__).resolve().parent / "artifacts")).expanduser().resolve()
+
+
+def get_model_path() -> Path:
+    return Path(os.environ.get("MODEL_PATH", get_artifacts_dir() / "knn_pipeline.joblib")).expanduser().resolve()
 
 
 def sha256_file(path: Path) -> str:
@@ -66,9 +77,21 @@ def download_dataset(destination: Path | None = None) -> Path:
             # canonical filename if a future archive adds supporting CSV files.
             chosen = next((n for n in csv_names if "sgemm_product" in n.lower()), csv_names[0])
             payload = bundle.read(chosen)
-        destination.write_bytes(payload)
+        if hashlib.sha256(payload).hexdigest() != UCI_CSV_SHA256:
+            raise ValueError("Downloaded CSV does not match the expected UCI SHA-256")
+        # Write beside the destination and atomically publish only a verified file.
+        with tempfile.NamedTemporaryFile(dir=destination.parent, delete=False) as handle:
+            temporary = Path(handle.name)
+            try:
+                handle.write(payload)
+            except BaseException:
+                temporary.unlink(missing_ok=True)
+                raise
+        try:
+            temporary.replace(destination)
+        finally:
+            temporary.unlink(missing_ok=True)
     except Exception as exc:
-        destination.unlink(missing_ok=True)
         raise RuntimeError(f"The UCI dataset archive could not be read: {exc}") from exc
     return destination
 
@@ -103,6 +126,10 @@ def prepare_data(frame: pd.DataFrame) -> tuple[pd.DataFrame, pd.Series, pd.DataF
     numeric = frame[expected].apply(pd.to_numeric, errors="coerce")
     valid = np.isfinite(numeric.to_numpy()).all(axis=1)
     valid &= (numeric[RUN_COLUMNS] > 0).all(axis=1).to_numpy()
+    dimensions = [name for name in FEATURES if name not in FLAGS]
+    valid &= (numeric[dimensions] > 0).all(axis=1).to_numpy()
+    valid &= numeric[FEATURES].apply(lambda col: col.isin([0, 1]) if col.name in FLAGS
+                                      else col.mod(1).eq(0)).all(axis=1).to_numpy()
     cleaned = numeric.loc[valid].copy()
     X = cleaned[FEATURES].reset_index(drop=True)
     y = cleaned[RUN_COLUMNS].mean(axis=1).rename(TARGET).reset_index(drop=True)

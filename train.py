@@ -2,8 +2,7 @@
 from __future__ import annotations
 
 import json
-import os
-from pathlib import Path
+from importlib.metadata import version
 
 import joblib
 import matplotlib
@@ -16,12 +15,11 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 
-from sgemm import FEATURES, TARGET, get_data_path, prepare_data, read_raw_data, sha256_file
+from sgemm import FEATURES, TARGET, get_artifacts_dir, get_data_path, get_model_path, prepare_data, read_raw_data, sha256_file
 
-ROOT = Path(__file__).resolve().parent
-ARTIFACTS = Path(os.environ.get("ARTIFACTS_DIR", ROOT / "artifacts")).resolve()
+ARTIFACTS = get_artifacts_dir()
 PLOTS = ARTIFACTS / "plots"
-MODEL_PATH = Path(os.environ.get("MODEL_PATH", ARTIFACTS / "knn_pipeline.joblib")).resolve()
+MODEL_PATH = get_model_path()
 SEED = 42
 MAX_MODEL_ROWS = 50_000
 MAX_TUNING_ROWS = 10_000
@@ -43,6 +41,9 @@ def run_training() -> dict:
     source_path = get_data_path()
     source_sha256 = sha256_file(source_path)
     X_all, y_all, validity = prepare_data(raw)
+
+    if len(X_all) < 10:
+        raise ValueError("At least 10 valid rows are required for training and evaluation")
 
     # Keep all rows for EDA, but cap training/evaluation workload for an
     # interactive academic project. Sampling is deterministic and unbiased.
@@ -69,11 +70,12 @@ def run_training() -> dict:
 
     pipeline = Pipeline([
         ("scale", StandardScaler()),
-        ("knn", KNeighborsRegressor(algorithm="auto", n_jobs=-1)),
+        ("knn", KNeighborsRegressor(algorithm="auto", n_jobs=1)),
     ])
-    candidate_neighbors = [n for n in (3, 5, 9, 15) if n < len(X_tune)]
+    min_fold_rows = len(X_tune) - int(np.ceil(len(X_tune) / 3))
+    candidate_neighbors = [n for n in (3, 5, 9, 15) if n <= min_fold_rows]
     if not candidate_neighbors:
-        candidate_neighbors = [max(1, min(3, len(X_tune) - 1))]
+        candidate_neighbors = [1]
     search = GridSearchCV(
         pipeline,
         {
@@ -90,6 +92,9 @@ def run_training() -> dict:
     best_model = search.best_estimator_
     # Refit the selected KNN configuration on the complete training split.
     best_model.fit(X_train, y_train)
+    best_model.sgemm_feature_bounds_ = {name: [float(X_train[name].min()), float(X_train[name].max())] for name in FEATURES}
+    best_model.sgemm_feature_values_ = {name: sorted(map(float, X_train[name].unique())) for name in FEATURES}
+    best_model.sgemm_library_versions_ = {name: version(name) for name in ("scikit-learn", "numpy", "pandas", "joblib")}
 
     eval_count = min(MAX_TEST_EVAL_ROWS, len(X_test))
     if eval_count < len(X_test):
@@ -103,6 +108,10 @@ def run_training() -> dict:
     mse = mean_squared_error(y_eval, predictions)
     metrics = {
         "mae_ms": float(mean_absolute_error(y_eval, predictions)),
+        "median_baseline_mae_ms": float(mean_absolute_error(y_eval, np.full(len(y_eval), y_train.median()))),
+        "runtime_quartile_mae_ms": {str(i + 1): float(mean_absolute_error(y_eval.iloc[idx], predictions[idx]))
+            for i, idx in enumerate(np.array_split(np.argsort(y_eval.to_numpy()), 4)) if len(idx)},
+        "library_versions": best_model.sgemm_library_versions_,
         "mse_ms2": float(mse),
         "rmse_ms": float(np.sqrt(mse)),
         "r2": float(r2_score(y_eval, predictions)),
@@ -137,9 +146,6 @@ def run_training() -> dict:
     PLOTS.mkdir(parents=True, exist_ok=True)
     MODEL_PATH.parent.mkdir(parents=True, exist_ok=True)
     joblib.dump(best_model, MODEL_PATH)
-    (ARTIFACTS / "metrics.json").write_text(
-        json.dumps(metrics, indent=2, default=_json_value), encoding="utf-8"
-    )
 
     fig, ax = plt.subplots(figsize=(8, 5))
     ax.scatter(predictions, residuals, s=14, alpha=0.45, color="#376dce", edgecolors="none")
@@ -160,6 +166,11 @@ def run_training() -> dict:
     fig.tight_layout()
     fig.savefig(PLOTS / "actual_vs_predicted.png", dpi=160)
     plt.close(fig)
+
+    metrics["plot_sha256"] = {name: sha256_file(PLOTS / name) for name in ("residuals.png", "actual_vs_predicted.png")}
+    (ARTIFACTS / "metrics.json").write_text(
+        json.dumps(metrics, indent=2, default=_json_value), encoding="utf-8"
+    )
 
     print(json.dumps(metrics, indent=2, default=_json_value))
     print(f"\nSaved model: {MODEL_PATH}")
