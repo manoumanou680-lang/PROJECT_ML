@@ -2,8 +2,6 @@
 from __future__ import annotations
 
 import json
-import os
-from pathlib import Path
 
 import matplotlib
 matplotlib.use("Agg")
@@ -12,10 +10,9 @@ import numpy as np
 import pandas as pd
 import seaborn as sns
 
-from sgemm import FEATURES, RUN_COLUMNS, TARGET, get_data_path, prepare_data, read_raw_data, sha256_file
+from sgemm import FEATURES, RUN_COLUMNS, TARGET, get_artifacts_dir, get_data_path, prepare_data, read_raw_data, sha256_file
 
-ROOT = Path(__file__).resolve().parent
-ARTIFACTS = Path(os.environ.get("ARTIFACTS_DIR", ROOT / "artifacts")).resolve()
+ARTIFACTS = get_artifacts_dir()
 PLOTS = ARTIFACTS / "plots"
 SEED = 42
 
@@ -48,10 +45,6 @@ def run_analysis() -> dict:
         "descriptive_statistics": describe,
         "feature_target_pearson_correlation": correlations,
     }
-    (ARTIFACTS / "eda_summary.json").write_text(
-        json.dumps(summary, indent=2, default=lambda value: int(value) if isinstance(value, np.integer) else float(value) if isinstance(value, np.floating) else value),
-        encoding="utf-8",
-    )
 
     sns.set_theme(style="whitegrid", context="notebook")
     fig, ax = plt.subplots(figsize=(8, 5))
@@ -81,6 +74,14 @@ def run_analysis() -> dict:
         fig.tight_layout()
         fig.savefig(PLOTS / f"{feature.lower()}_vs_runtime.png", dpi=160)
         plt.close(fig)
+
+    summary["plot_sha256"] = {name: sha256_file(PLOTS / name) for name in (
+        "runtime_distribution.png", "correlation_heatmap.png", "mwg_vs_runtime.png",
+        "nwg_vs_runtime.png", "kwg_vs_runtime.png")}
+    (ARTIFACTS / "eda_summary.json").write_text(
+        json.dumps(summary, indent=2, default=lambda value: int(value) if isinstance(value, np.integer) else float(value) if isinstance(value, np.floating) else value),
+        encoding="utf-8",
+    )
 
     print(f"Analyzed {len(frame):,} valid rows and {len(FEATURES)} features.")
     print(f"Wrote {ARTIFACTS / 'eda_summary.json'} and plots in {PLOTS}")

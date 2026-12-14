@@ -5,6 +5,7 @@ const statusCopy = document.getElementById('status-copy');
 const placeholder = document.getElementById('result-placeholder');
 const valuePanel = document.getElementById('result-value');
 const predictionNumber = document.getElementById('prediction-number');
+const predictionWarning = document.getElementById('prediction-warning');
 const errorPanel = document.getElementById('result-error');
 
 async function updateHealth() {
@@ -50,6 +51,7 @@ form.addEventListener('submit', async (event) => {
       minimumFractionDigits: 3,
       maximumFractionDigits: 3,
     });
+    predictionWarning.textContent = (data.warnings || []).join(' ');
     valuePanel.classList.remove('hidden');
   } catch (error) {
     errorPanel.textContent = error.message || 'Could not reach the prediction service.';

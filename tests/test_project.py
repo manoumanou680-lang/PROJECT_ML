@@ -5,11 +5,12 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
 from app import create_app
-from sgemm import FEATURES, RUN_COLUMNS, prepare_data, sha256_file
+from sgemm import FEATURES, FLAGS, RUN_COLUMNS, prepare_data, sha256_file
 
 
 def example_frame():
     row = {name: float(index + 1) for index, name in enumerate(FEATURES)}
+    row.update({name: 1.0 for name in FLAGS})
     row.update({name: value for name, value in zip(RUN_COLUMNS, [1.0, 2.0, 3.0, 4.0])})
     return pd.DataFrame([row])
 
@@ -36,6 +37,8 @@ def test_prepare_data_drops_invalid_runtime_rows():
 
 def test_api_predicts_with_all_inputs():
     X = pd.DataFrame([{name: float(index + 1) for index, name in enumerate(FEATURES)}])
+    for name in FLAGS:
+        X[name] = 1.0
     y = np.array([3.25])
     model = Pipeline([("scale", StandardScaler()), ("knn", KNeighborsRegressor(n_neighbors=1))])
     model.fit(X, y)
@@ -115,6 +118,7 @@ def test_report_uses_generated_eda_and_metrics_artifacts(tmp_path, monkeypatch):
     artifacts = tmp_path / "artifacts"
     artifacts.mkdir()
     summary = {
+        "source_sha256": "a" * 64,
         "source_rows": 4,
         "valid_rows": 4,
         "feature_count": 14,
@@ -130,6 +134,7 @@ def test_report_uses_generated_eda_and_metrics_artifacts(tmp_path, monkeypatch):
         "missing_values_by_source_column": {"MWG": 0},
     }
     metrics = {
+        "source_sha256": "a" * 64,
         "mae_ms": 0.1,
         "mse_ms2": 0.02,
         "rmse_ms": 0.1414,
@@ -176,3 +181,165 @@ def test_report_rejects_eda_and_metrics_from_different_csvs(tmp_path, monkeypatc
 
     with pytest.raises(ValueError, match="source_sha256 mismatch"):
         report.generate_report(tmp_path / "rapport.pdf", require_results=True)
+
+
+def valid_payload():
+    return {name: 1 for name in FEATURES}
+
+
+def test_api_validates_domains_and_overflow():
+    client = create_app(model=object()).test_client()
+    for name, value in [("MWG", 10**309), ("MWG", 0), ("MWG", 1.5),
+                        ("MWG", True), ("MWG", float("inf")), ("SA", 2), ("SA", -1)]:
+        body = valid_payload()
+        body[name] = value
+        assert client.post("/api/predict", json=body).status_code == 400
+
+
+def test_api_limits_body_and_request_rate(monkeypatch):
+    monkeypatch.setenv("PREDICTION_RATE_LIMIT", "2 per minute")
+    client = create_app(model=object()).test_client()
+    assert client.post("/api/predict", data="x" * 17000, content_type="application/json").status_code == 413
+    assert client.post("/api/predict", json={}).status_code == 400
+    assert client.post("/api/predict", json={}).status_code == 429
+
+
+def test_api_does_not_disclose_prediction_exception():
+    class BrokenModel:
+        def predict(self, _):
+            raise RuntimeError("secret server detail")
+    client = create_app(model=BrokenModel()).test_client()
+    response = client.post("/api/predict", json=valid_payload())
+    assert response.status_code == 500
+    assert "secret server detail" not in response.get_data(as_text=True)
+
+
+def test_prepare_data_rejects_invalid_dimensions_and_flags():
+    frame = pd.concat([example_frame(), example_frame(), example_frame()], ignore_index=True)
+    frame.loc[1, "MWG"] = 1.5
+    frame.loc[2, "SA"] = 2
+    X, _, summary = prepare_data(frame)
+    assert len(X) == 1 and summary.loc[0, "dropped_rows"] == 2
+
+
+def test_report_rejects_missing_source_hashes_and_skips_stale_plots(tmp_path, monkeypatch):
+    import report
+    import pytest
+    artifacts = tmp_path / "artifacts"
+    plots = artifacts / "plots"
+    plots.mkdir(parents=True)
+    (plots / "residuals.png").write_bytes(b"stale figure")
+    monkeypatch.setattr(report, "ARTIFACTS", artifacts)
+    with pytest.raises(ValueError, match="must both contain source_sha256"):
+        report._source_provenance({"source_sha256": "a" * 64}, {})
+    verified, rejected = report._verified_plots({}, {"plot_sha256": {"residuals.png": "wrong"}})
+    assert "residuals.png" not in verified and "residuals.png" in rejected
+    verified, rejected = report._verified_plots({}, {"plot_sha256": {"residuals.png": sha256_file(plots / "residuals.png")}})
+    assert "residuals.png" in verified and not rejected
+
+
+def test_training_and_serving_end_to_end(tmp_path, monkeypatch):
+    import app as app_module
+    import train
+    rows = []
+    for i in range(10):
+        row = {name: 1 + i % 4 for name in FEATURES}
+        row.update({name: i % 2 for name in FLAGS})
+        row.update({name: 1.0 + i / 10 for name in RUN_COLUMNS})
+        rows.append(row)
+    source = tmp_path / "input.csv"
+    pd.DataFrame(rows).to_csv(source, index=False)
+    artifacts = tmp_path / "artifacts"
+    monkeypatch.setenv("SGEMM_DATA_PATH", str(source))
+    monkeypatch.setattr(train, "ARTIFACTS", artifacts)
+    monkeypatch.setattr(train, "PLOTS", artifacts / "plots")
+    monkeypatch.setattr(train, "MODEL_PATH", artifacts / "knn_pipeline.joblib")
+    metrics = train.run_training()
+    assert metrics["median_baseline_mae_ms"] >= 0
+    assert max(metrics["search_candidates"]["n_neighbors"]) <= 5
+    assert metrics["source_sha256"] == sha256_file(source)
+    assert metrics["plot_sha256"]["residuals.png"] == sha256_file(artifacts / "plots" / "residuals.png")
+    monkeypatch.setattr(app_module, "MODEL_PATH", train.MODEL_PATH)
+    client = create_app().test_client()
+    assert client.get("/api/health").get_json()["model_ready"]
+    response = client.post("/api/predict", json=valid_payload())
+    assert response.status_code == 200
+    body = valid_payload()
+    body["MWG"] = 99
+    assert "MWG" in client.post("/api/predict", json=body).get_json()["warnings"][0]
+
+
+def test_small_training_set_gives_clear_error(tmp_path, monkeypatch):
+    import pytest
+    import train
+    source = tmp_path / "small.csv"
+    example_frame().to_csv(source, index=False)
+    monkeypatch.setenv("SGEMM_DATA_PATH", str(source))
+    with pytest.raises(ValueError, match="At least 10 valid rows"):
+        train.run_training()
+
+
+def test_download_checks_checksum_before_writing(tmp_path, monkeypatch):
+    import hashlib
+    import io
+    import zipfile
+    import pytest
+    import sgemm
+    csv = b"example,data\n1,2\n"
+    archive = io.BytesIO()
+    with zipfile.ZipFile(archive, "w") as bundle:
+        bundle.writestr("sgemm_product.csv", csv)
+    monkeypatch.setattr(sgemm.urllib.request, "urlopen", lambda *_args, **_kwargs: io.BytesIO(archive.getvalue()))
+    path = tmp_path / "data.csv"
+    monkeypatch.setattr(sgemm, "UCI_CSV_SHA256", "bad")
+    with pytest.raises(RuntimeError, match="SHA-256"):
+        sgemm.download_dataset(path)
+    assert not path.exists() and list(tmp_path.iterdir()) == []
+    monkeypatch.setattr(sgemm, "UCI_CSV_SHA256", hashlib.sha256(csv).hexdigest())
+    assert sgemm.download_dataset(path).read_bytes() == csv
+
+
+def test_shared_model_path_respects_overrides(tmp_path, monkeypatch):
+    import sgemm
+    monkeypatch.delenv("MODEL_PATH", raising=False)
+    monkeypatch.setenv("ARTIFACTS_DIR", str(tmp_path / "outputs"))
+    assert sgemm.get_model_path() == tmp_path / "outputs" / "knn_pipeline.joblib"
+    monkeypatch.setenv("MODEL_PATH", str(tmp_path / "override.joblib"))
+    assert sgemm.get_model_path() == tmp_path / "override.joblib"
+
+
+def test_analysis_and_report_end_to_end(tmp_path, monkeypatch):
+    import analysis
+    import json
+    import report
+    import train
+    rows = []
+    for i in range(15):
+        row = {name: 1 + i % 4 for name in FEATURES}
+        row.update({name: i % 2 for name in FLAGS})
+        row.update({name: 1 + i / 10 for name in RUN_COLUMNS})
+        rows.append(row)
+    source = tmp_path / "source.csv"
+    pd.DataFrame(rows).to_csv(source, index=False)
+    artifacts = tmp_path / "outputs"
+    monkeypatch.setenv("SGEMM_DATA_PATH", str(source))
+    for module in (analysis, train):
+        monkeypatch.setattr(module, "ARTIFACTS", artifacts)
+        monkeypatch.setattr(module, "PLOTS", artifacts / "plots")
+    monkeypatch.setattr(train, "MODEL_PATH", artifacts / "model.joblib")
+    analysis.run_analysis()
+    train.run_training()
+    monkeypatch.setattr(report, "ARTIFACTS", artifacts)
+    monkeypatch.setattr(report, "DEFAULT_OUTPUT", artifacts / "rapport_final.pdf")
+    summary = json.loads((artifacts / "eda_summary.json").read_text())
+    metrics = json.loads((artifacts / "metrics.json").read_text())
+    verified, rejected = report._verified_plots(summary, metrics)
+    assert len(verified) == 4 and not rejected
+    output = report.generate_report(require_results=True)
+    assert output == artifacts / "rapport_final.pdf" and output.read_bytes().startswith(b"%PDF-")
+
+
+def test_api_cors_varies_by_origin_even_when_origin_not_allowed(monkeypatch):
+    monkeypatch.setenv("ALLOWED_ORIGINS", "https://allowed.example")
+    response = create_app(model=object()).test_client().get("/api/health", headers={"Origin": "https://other.example"})
+    assert "Origin" in response.headers.get("Vary", "")

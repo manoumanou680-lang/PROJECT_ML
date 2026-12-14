@@ -49,9 +49,9 @@
               {% for feature in features %}
               <label class="field" for="{{ feature }}">
                 <span class="field-label">{{ feature }}</span>
-                <input id="{{ feature }}" name="{{ feature }}" type="number" min="0" step="any" required inputmode="decimal" aria-describedby="hint-{{ feature }}"
+                <input id="{{ feature }}" name="{{ feature }}" type="number" min="{% if feature in flags %}0{% else %}1{% endif %}" {% if feature in flags %}max="1"{% endif %} step="1" required inputmode="decimal" aria-describedby="hint-{{ feature }}"
                   value="{% if feature in ['MWG', 'NWG'] %}64{% elif feature == 'KWG' %}16{% elif feature in ['MDIMC', 'NDIMC', 'MDIMA', 'NDIMB'] %}8{% elif feature == 'KWI' %}2{% elif feature in ['STRM', 'STRN', 'SA', 'SB'] %}1{% else %}1{% endif %}">
-                <span class="field-hint" id="hint-{{ feature }}">UCI feature value</span>
+                <span class="field-hint" id="hint-{{ feature }}">{% if feature in flags %}0 or 1{% else %}Positive integer{% endif %}</span>
               </label>
               {% endfor %}
             </div>
@@ -75,7 +75,7 @@
             <div id="result-value" class="result-value hidden">
               <p>ESTIMATED RUNTIME</p>
               <div><span id="prediction-number">—</span><span class="result-unit">ms</span></div>
-              <span class="result-caption">Predicted mean execution time</span>
+              <span class="result-caption">Predicted mean execution time</span><p id="prediction-warning" role="status"></p>
             </div>
             <div id="result-error" class="result-error hidden" role="alert"></div>
             <div class="result-foot"><span class="foot-check">✓</span> KNN regression · scaled features</div>
